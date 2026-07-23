@@ -1,0 +1,13 @@
+/* shopping-list — mobile-first styles. */
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  /* Phones with notches/home bars: keep content out of the unsafe edges. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+}

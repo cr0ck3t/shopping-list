@@ -1,0 +1,21 @@
+# secrets — NEVER commit real credentials
+.env
+
+# local, uncommitted context
+CLAUDE.local.md
+Handoff.md
+
+# dependencies / build output (stack blueprints add their own specifics)
+node_modules/
+
+# editors
+.vscode/
+.idea/
+*.iml
+
+# os
+.DS_Store
+
+# stack-specific ignores (layered on top of _base/.gitignore)
+
+# no build step yet — add bundler/tooling artefacts here if one ever arrives
