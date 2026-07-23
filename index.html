@@ -4,14 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#222222">
-  <title>shopping-list</title>
+  <title>Shopping List</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <header class="app-header">
+    <h1 class="app-title">Shopping List</h1>
+  </header>
+
   <main id="app">
-    <h1>shopping-list</h1>
+    <div class="board">
+
+      <section class="column" id="col-list">
+        <h2 class="column-title">To Buy</h2>
+        <ul class="item-list" id="list-items" data-column="list"></ul>
+        <div class="column-footer">
+          <button class="btn btn-add" id="btn-add">+ Add item</button>
+          <div class="add-form hidden" id="add-form">
+            <input
+              class="add-input"
+              id="new-item-input"
+              type="text"
+              placeholder="Item name…"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+            >
+          </div>
+          <button class="btn btn-clear" id="btn-clear-list">Clear all</button>
+        </div>
+      </section>
+
+      <section class="column" id="col-cart">
+        <h2 class="column-title">In The Cart</h2>
+        <ul class="item-list" id="cart-items" data-column="cart"></ul>
+        <div class="column-footer">
+          <button class="btn btn-checkout" id="btn-checkout">Checkout</button>
+          <button class="btn btn-undo hidden" id="btn-undo-checkout">Undo checkout</button>
+        </div>
+      </section>
+
+    </div>
   </main>
-  <script src="js/app.js"></script>
+
+  <!-- SortableJS UMD — must load before the module so window.Sortable is defined -->
+  <script src="js/vendor/Sortable.min.js"></script>
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
