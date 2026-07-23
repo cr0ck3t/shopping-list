@@ -152,6 +152,10 @@ function hideAddForm() {
 
 function commitAdd() {
   const text = newItemInput.value.trim();
+  // Clear before hiding: display:none on a focused input fires its blur event,
+  // and the blur handler re-commits whatever text is still sitting in the field
+  // — without this line every Enter adds the item twice.
+  newItemInput.value = '';
   if (text) {
     addItem(text);
     render();

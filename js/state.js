@@ -24,6 +24,14 @@ function _load() {
   }
 }
 
+// crypto.randomUUID only exists in secure contexts (https / localhost). Fall
+// back to a timestamp+random id so opening the app over plain-http LAN during
+// testing doesn't throw on the first add.
+function _newId() {
+  return crypto.randomUUID?.() ??
+    `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function _maxOrder(column) {
   const col = items.filter(i => i.column === column);
   return col.length ? Math.max(...col.map(i => i.order)) : -1;
@@ -41,7 +49,7 @@ export function hasLastCheckout() {
 
 export function addItem(text) {
   items.push({
-    id: crypto.randomUUID(),
+    id: _newId(),
     text: text.trim(),
     column: 'list',
     order: _maxOrder('list') + 1,
