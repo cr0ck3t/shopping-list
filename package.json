@@ -1,0 +1,12 @@
+{
+  "name": "shopping-list",
+  "private": true,
+  "description": "Dev tooling only — the app itself has no build step and no runtime dependencies.",
+  "scripts": {
+    "serve": "python3 -m http.server 8123 --bind 127.0.0.1",
+    "test": "node tests/drive.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.61.1"
+  }
+}

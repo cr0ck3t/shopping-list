@@ -19,3 +19,6 @@ node_modules/
 # stack-specific ignores (layered on top of _base/.gitignore)
 
 # no build step yet — add bundler/tooling artefacts here if one ever arrives
+
+# test artefacts
+tests/*.png
