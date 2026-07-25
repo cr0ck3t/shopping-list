@@ -5,6 +5,7 @@
 // Item shape: { id: string, text: string, column: 'list'|'cart', order: number }
 
 const STORAGE_KEY = 'shopping-list';
+const ONBOARDING_KEY = 'shopping-list-onboarding-dismissed';
 
 let items = [];
 let lastCheckout = null; // stash for one-level undo after Checkout
@@ -112,6 +113,14 @@ export function undoCheckout() {
 export function clearList() {
   items = items.filter(i => i.column !== 'list');
   _save();
+}
+
+export function hasSeenOnboarding() {
+  return localStorage.getItem(ONBOARDING_KEY) === 'true';
+}
+
+export function dismissOnboarding() {
+  localStorage.setItem(ONBOARDING_KEY, 'true');
 }
 
 _load();

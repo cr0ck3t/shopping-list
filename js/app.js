@@ -12,6 +12,8 @@ import {
   checkoutCart,
   undoCheckout,
   clearList,
+  hasSeenOnboarding,
+  dismissOnboarding,
 } from './state.js';
 
 // ── DOM refs ──────────────────────────────────────────────────────────
@@ -205,3 +207,20 @@ if ('serviceWorker' in navigator) {
 // ── Boot ───────────────────────────────────────────────────────────────
 
 render();
+
+// ── Onboarding ─────────────────────────────────────────────────────────
+
+const onboardingDialog = document.getElementById('onboarding');
+
+if (!hasSeenOnboarding()) {
+  onboardingDialog.showModal();
+}
+
+document.getElementById('btn-onboarding-later').addEventListener('click', () => {
+  onboardingDialog.close();
+});
+
+document.getElementById('btn-onboarding-dismiss').addEventListener('click', () => {
+  dismissOnboarding();
+  onboardingDialog.close();
+});

@@ -54,6 +54,20 @@ await page.goto(URL);
 await page.evaluate(() => localStorage.clear());
 await page.reload();
 
+// Dismiss the onboarding dialog so it doesn't block pointer events during the suite.
+// Using "Got it!" sets the dismissed flag, so reloads later in the test won't re-show it.
+await page.click('#btn-onboarding-dismiss');
+await page.waitForTimeout(60);
+
+// ── Onboarding dialog ─────────────────────────────────────────────────
+const dialogGone = await page.$eval('#onboarding', el => !el.open);
+check('onboarding dialog dismissed on "Got it!"', dialogGone);
+
+await page.reload();
+await page.waitForTimeout(150);
+const dialogNotOnReload = await page.$eval('#onboarding', el => !el.open);
+check('onboarding does not reappear after "Got it!" + reload', dialogNotOnReload);
+
 // ── Titles ────────────────────────────────────────────────────────────
 const colTitles = await page.$$eval('.column-title', els => els.map(e => e.textContent));
 check('columns titled "Shopping List" / "In The Cart"',

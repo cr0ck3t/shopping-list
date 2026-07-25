@@ -1,11 +1,14 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # shopping-list
 
 ## What this project is
 
-Lightweight offline shopping-list PWA — two-column board, tap to move, drag to reorder
-
-<!-- Replace this line with a couple of sentences: what it does, who it's for, and
-what "done" looks like for the current scope. -->
+Lightweight offline PWA for grocery shopping — two-column board (Shopping List / In The Cart).
+Tap an item to move it between columns; drag to reorder within a column or move it across.
+Deployed on GitHub Pages at `https://cr0ck3t.github.io/shopping-list/`. No backend, no build step.
 
 ## For a future session (read first)
 
@@ -21,8 +24,36 @@ Orientation for whoever picks this up next (human or agent):
 
 ## Stack
 
-- Stack blueprint: `web-pwa`
-<!-- List the concrete tech once decided (language, framework, key libraries). -->
+- Vanilla JS (ES modules) + CSS + HTML — no framework, no bundler
+- [SortableJS](https://sortablejs.github.io/Sortable/) — drag/reorder/cross-column, vendored at `js/vendor/Sortable.min.js`
+- Service worker (`sw.js`) — cache-first offline shell
+- Playwright (dev-only) — automated UI drive against a running local server
+
+## Commands
+
+```bash
+npm run serve   # python3 -m http.server 8123 — serves at http://localhost:8123
+npm test        # Playwright UI drive (23 checks); requires a running server
+```
+
+`npm install` once to get Playwright. Tests must pass before any change ships.
+
+**Single test:** there's no per-test filter yet — `npm test` runs the full suite.
+
+## Architecture
+
+Two JS modules with a hard boundary:
+
+- **`js/state.js`** — owns the item array and `localStorage`. All data logic, no DOM. Exports named functions only; nothing else should touch `localStorage`. Swapping this module is the intended path to a future sync backend.
+- **`js/app.js`** — owns the DOM. Imports from `state.js`, calls `render()` after every mutation. Never reads `localStorage` directly.
+
+SortableJS is loaded as a UMD `<script>` before the module so `window.Sortable` is available when `app.js` runs. Don't move it into the module graph.
+
+**Tap vs drag disambiguation:** `wasDragged` flag in `app.js` — set in `onStart`, cleared on the next tick after `onEnd`. Click handlers on `<li>` elements check it before calling `moveItem()`. The 200 ms `delay` (touch-only) is the threshold between a tap and a drag.
+
+**Add-form gotcha:** hiding a focused `<input>` fires `blur`, which would re-commit the text. `hideAddForm()` clears the field *before* hiding it, covering every exit path (Enter, Escape, blur). Don't change that order.
+
+**Service worker deploys:** bump `CACHE_VERSION` in `sw.js` on every deploy — it's the only signal that triggers cache replacement on installed clients. New files must be added to `APP_SHELL` too. GitHub Pages CDN can take 2–3 minutes to propagate a new `sw.js`; verify by loading the file directly before assuming the update isn't working.
 
 ## Conventions
 
