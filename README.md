@@ -1,6 +1,6 @@
 # shopping-list
 
-Lightweight offline shopping-list PWA — two-column board, tap to move, drag to reorder
+Lightweight offline shopping-list PWA — two-column board, tap to move, drag to reorder or move
 
 ## Status
 

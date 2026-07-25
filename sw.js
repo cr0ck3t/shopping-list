@@ -3,7 +3,7 @@
 // DEPLOY FOOTGUN: fetches are answered cache-first, so a stale cache silently
 // eats new deploys. Bump CACHE_VERSION on EVERY deploy — that is what triggers
 // the install/activate cycle that replaces the old cache.
-const CACHE_VERSION = 'shopping-list-v4';
+const CACHE_VERSION = 'shopping-list-v5';
 
 // Every file the app needs to open offline. New files must be added here too.
 const APP_SHELL = [
