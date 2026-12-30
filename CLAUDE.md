@@ -33,7 +33,7 @@ Orientation for whoever picks this up next (human or agent):
 
 ```bash
 npm run serve   # python3 -m http.server 8123 — serves at http://localhost:8123
-npm test        # Playwright UI drive (23 checks); requires a running server
+npm test        # Playwright UI drive (30 checks); requires a running server
 ```
 
 `npm install` once to get Playwright. Tests must pass before any change ships.

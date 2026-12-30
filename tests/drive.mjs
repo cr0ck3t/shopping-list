@@ -241,6 +241,58 @@ const swActive = await page.evaluate(async () => {
 });
 check('service worker registers on localhost', swActive);
 
+// Resolves once the worker has finished activating, i.e. its cache cleanup is done.
+const waitForActiveWorker = () => page.evaluate(async () => {
+  const { active } = await navigator.serviceWorker.ready;
+  while (active.state !== 'activated') await new Promise(r => setTimeout(r, 20));
+});
+
+// ── Service worker cleanup only touches our own caches ────────────────
+// Caches are shared by the whole origin, so on github.io a neighbouring app's
+// cache sits right beside ours. Plant one of each, then force a fresh
+// install/activate cycle by unregistering and reopening the app.
+await waitForActiveWorker();
+await page.evaluate(async () => {
+  await caches.open('shopping-list-v0');
+  await caches.open('neighbour-app-v1');
+  await (await navigator.serviceWorker.getRegistration()).unregister();
+});
+await page.goto('about:blank'); // unregistering completes once no page uses the worker
+await page.goto(URL);
+await waitForActiveWorker();
+const cacheNames = await page.evaluate(() => caches.keys());
+check('SW activate deletes our old caches', !cacheNames.includes('shopping-list-v0'),
+  cacheNames.join(', '));
+check("SW activate leaves other apps' caches alone", cacheNames.includes('neighbour-app-v1'),
+  cacheNames.join(', '));
+
+// ── Offline: the app opens and works with no network ──────────────────
+// Empty Chrome's ordinary HTTP cache first (this leaves the worker's cache alone).
+// Otherwise it quietly supplies files missing from APP_SHELL and the test can't fail.
+const devtools = await page.context().newCDPSession(page);
+await devtools.send('Network.clearBrowserCache');
+await page.context().setOffline(true);
+// Control: an uncached file must be unreachable, or "offline" proves nothing.
+const networkIsDown = await page.evaluate(() =>
+  fetch('./package.json?offline-control', { cache: 'no-store' }).then(() => false, () => true));
+check('CONTROL network is really down', networkIsDown);
+
+const failedRequests = [];
+page.on('requestfailed', req => failedRequests.push(req.url()));
+const offlineLoad = await page.reload().catch(() => null); // null = the page never loaded
+await page.waitForTimeout(150);
+const shellLoaded = !!offlineLoad?.fromServiceWorker() && failedRequests.length === 0;
+check('app shell loads offline from the service worker', shellLoaded,
+  `failed=${JSON.stringify(failedRequests)}`);
+
+if (shellLoaded) { // a half-loaded app would hang the clicks below
+  await addItem(page, 'Offline oats');
+  list = await listTexts(page);
+}
+check('adding an item works offline', shellLoaded && list.includes('Offline oats'),
+  JSON.stringify(list));
+await page.context().setOffline(false);
+
 await page.screenshot({ path: SHOT_DIR + 'board-final.png' });
 await browser.close();
 
