@@ -5,9 +5,11 @@ suite. It covers the whole Testing Kanban checklist that's verifiable on desktop
 (Enter/blur commit exactly once, Escape cancels — both were real bugs once), tap-to-move in
 both directions, drag reorder within and across columns without triggering tap-to-move,
 the Add / Add another buttons, × and Clear All with their 8-second undo, checkout + one-level undo
-(including surviving a reload and expiring after 30 minutes), state persistence, XSS-inertness of item text, and service worker registration.
+(including surviving a reload and expiring after 30 minutes), lists (switch, rename, delete/undo, upgrade from the
+single-list format), offering a store's list by (faked) location, state persistence,
+XSS-inertness of item and list names, and service worker registration.
 
-What it can't cover: real-hardware touch feel (the 200 ms tap-vs-drag threshold), airplane-mode
+What it can't cover: real GPS accuracy inside a shop, real-hardware touch feel (the 200 ms tap-vs-drag threshold), airplane-mode
 offline, and the Add-to-Home-Screen install — those stay manual, on the phone, against the
 deployed HTTPS URL.
 

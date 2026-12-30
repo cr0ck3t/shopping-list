@@ -3,8 +3,20 @@
 // All DOM construction lives here; all data logic lives in state.js.
 
 import {
+  getLists,
+  getActiveList,
+  switchList,
+  addList,
+  renameActiveList,
+  deleteActiveList,
+  hasAnyLocation,
+  saveLocation,
+  forgetActiveLocations,
+  getListsNear,
+  rememberLocationAnswer,
+  wasRecentlyAsked,
   getItems,
-  expireLastCheckout,
+  expireCheckouts,
   addItem,
   removeItem,
   restoreRemoved,
@@ -17,6 +29,7 @@ import {
   hasSeenOnboarding,
   dismissOnboarding,
 } from './state.js';
+import { getPosition, STORE_RADIUS_M } from './location.js';
 
 // ── DOM refs ──────────────────────────────────────────────────────────
 
@@ -30,6 +43,8 @@ const btnAddAnother  = document.getElementById('btn-add-another');
 const btnClearList   = document.getElementById('btn-clear-list');
 const btnCheckout    = document.getElementById('btn-checkout');
 const btnUndo        = document.getElementById('btn-undo-checkout');
+const btnLists       = document.getElementById('btn-lists');
+const activeListName = document.getElementById('active-list-name');
 const undoBar        = document.getElementById('undo-bar');
 const undoBarText    = document.getElementById('undo-bar-text');
 const btnUndoRemove  = document.getElementById('btn-undo-remove');
@@ -140,13 +155,14 @@ function renderButtons() {
   btnCheckout.disabled  = cartEmpty;
 
   // Come back when the undo runs out, so it disappears even if nobody taps anything.
-  const undoMsLeft = expireLastCheckout();
+  const undoMsLeft = expireCheckouts();
   btnUndo.classList.toggle('hidden', undoMsLeft === 0);
   clearTimeout(checkoutUndoTimer);
   if (undoMsLeft > 0) checkoutUndoTimer = setTimeout(renderButtons, undoMsLeft);
 }
 
 function render() {
+  activeListName.textContent = getActiveList().name;
   renderColumn('list');
   renderColumn('cart');
   renderButtons();
@@ -231,7 +247,7 @@ addForm.addEventListener('focusout', (e) => {
   if (!addForm.contains(e.relatedTarget)) commitAdd();
 });
 
-// ── Undo × or Clear all ────────────────────────────────────────────────
+// ── Undo ×, Clear all or a deleted list ────────────────────────────────────────────────
 
 const REMOVE_UNDO_MS = 8000;
 let undoBarTimer = null;
@@ -277,8 +293,191 @@ btnUndo.addEventListener('click', () => {
 
 // Phones pause timers in the background, so re-check the undo expiry on return.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) renderButtons();
+  if (document.hidden) return;
+  renderButtons();
+  checkLocation();
 });
+
+// ── Lists dialog ───────────────────────────────────────────────────────
+
+const listsDialog        = document.getElementById('lists-dialog');
+const listChoices        = document.getElementById('list-choices');
+const newListForm        = document.getElementById('new-list-form');
+const newListInput       = document.getElementById('new-list-input');
+const renameInput        = document.getElementById('rename-input');
+const locationStatus     = document.getElementById('location-status');
+const btnSaveLocation    = document.getElementById('btn-save-location');
+const btnForgetLocations = document.getElementById('btn-forget-locations');
+const btnDeleteList      = document.getElementById('btn-delete-list');
+
+function makeListButton(list, onChoose) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'list-choice';
+  button.textContent = list.name;
+  button.addEventListener('click', () => onChoose(list));
+  return button;
+}
+
+// Every deliberate change of list goes through here.
+function openList(id) {
+  switchList(id);
+  hideUndoBar(); // its Undo belongs to the list we're leaving
+  forgetRemoved();
+  render();
+}
+
+function describeLocations() {
+  const count = getActiveList().locations.length;
+  if (count === 0) return 'No location saved. Save it while you’re at the store.';
+  return count === 1 ? '1 location saved' : `${count} locations saved`;
+}
+
+function renderListsDialog() {
+  const active = getActiveList();
+  listChoices.replaceChildren(...getLists().map(list => {
+    const button = makeListButton(list, () => {
+      openList(list.id);
+      listsDialog.close();
+    });
+    if (list === active) button.setAttribute('aria-current', 'true');
+    return button;
+  }));
+  renameInput.value = active.name;
+  locationStatus.textContent = describeLocations();
+  btnForgetLocations.classList.toggle('hidden', active.locations.length === 0);
+  btnDeleteList.disabled = getLists().length === 1; // the app always needs one
+}
+
+btnLists.addEventListener('click', () => {
+  newListInput.value = '';
+  renderListsDialog();
+  listsDialog.showModal();
+});
+
+document.getElementById('btn-lists-done').addEventListener('click', () => listsDialog.close());
+
+newListForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!newListInput.value.trim()) return;
+  addList(newListInput.value);
+  openList(getActiveList().id);
+  listsDialog.close();
+});
+
+// Saved on every keystroke, so there's no way to close the dialog and lose it.
+renameInput.addEventListener('input', () => {
+  renameActiveList(renameInput.value);
+  render();
+  listChoices.querySelector('[aria-current]').textContent = getActiveList().name;
+});
+
+btnDeleteList.addEventListener('click', () => {
+  const { name } = getActiveList();
+  if (!deleteActiveList()) return;
+  listsDialog.close();
+  render();
+  showUndoBar(name);
+});
+
+btnSaveLocation.addEventListener('click', async () => {
+  const listId = getActiveList().id; // the position can take seconds to arrive
+  btnSaveLocation.disabled = true;
+  locationStatus.textContent = 'Finding you…';
+  let message;
+  try {
+    const position = await getPosition();
+    if (position.accuracy > STORE_RADIUS_M) {
+      message = `Not saved: your phone is only sure to within ${Math.round(position.accuracy)} m. ` +
+        'Try again near the entrance.';
+    } else {
+      saveLocation(listId, position);
+      // You've just told us where you are, so don't ask about it on the next open.
+      rememberLocationAnswer(getListsNear(position).map(l => l.id));
+    }
+  } catch (error) {
+    message = error.code === 1 // PERMISSION_DENIED
+      ? 'Not saved: location is blocked for this app in your phone’s settings.'
+      : 'Not saved: couldn’t find your location. Try again near the entrance.';
+  }
+  btnSaveLocation.disabled = false;
+  if (listsDialog.open && getActiveList().id === listId) {
+    renderListsDialog();
+    if (message) locationStatus.textContent = message;
+  }
+});
+
+btnForgetLocations.addEventListener('click', () => {
+  forgetActiveLocations();
+  renderListsDialog();
+});
+
+// ── Offer the right list for where we are ──────────────────────────────
+
+const nearbyDialog  = document.getElementById('nearby-dialog');
+const nearbyTitle   = document.getElementById('nearby-title');
+const nearbyChoices = document.getElementById('nearby-choices');
+const btnNearbyStay = document.getElementById('btn-nearby-stay');
+
+const CHECK_AGAIN_MS = 5 * 60 * 1000;
+let lastLocationCheckAt = 0;
+let askedAboutIds = []; // the stores in the question on screen
+
+const isBusy = () =>
+  wasDragged || !addForm.classList.contains('hidden') || !!document.querySelector('dialog[open]');
+
+async function checkLocation() {
+  // No saved locations means the feature isn't in use, so never ask for permission.
+  if (!hasAnyLocation() || Date.now() - lastLocationCheckAt < CHECK_AGAIN_MS) return;
+  lastLocationCheckAt = Date.now();
+  const listIdAtStart = getActiveList().id;
+
+  let position;
+  try {
+    position = await getPosition();
+  } catch {
+    return; // denied or no signal: carry on with the last list used
+  }
+  offerNearbyLists(position, listIdAtStart);
+}
+
+function offerNearbyLists(position, listIdAtStart) {
+  if (getActiveList().id !== listIdAtStart) return; // they've already picked a list
+  if (isBusy()) { // don't interrupt typing or dragging
+    setTimeout(() => offerNearbyLists(position, listIdAtStart), 1000);
+    return;
+  }
+  const active = getActiveList();
+  const nearby = getListsNear(position);
+  const others = nearby.filter(list => list !== active);
+  askedAboutIds = nearby.map(list => list.id);
+  if (others.length === 0 || wasRecentlyAsked(askedAboutIds)) return;
+
+  nearbyTitle.textContent = nearby.length === 1
+    ? `Are you at ${nearby[0].name}?`
+    : 'Which store are you at?';
+  nearbyChoices.replaceChildren(...others.map(list => {
+    const button = makeListButton(list, () => {
+      openList(list.id);
+      closeNearbyDialog();
+    });
+    button.textContent = `Open ${list.name}`;
+    return button;
+  }));
+  btnNearbyStay.textContent = `Stay on ${active.name}`;
+  nearbyDialog.showModal();
+}
+
+// Saves the answer straight away. The dialog's own close event comes a moment
+// later, and is lost if the app is closed first.
+function closeNearbyDialog() {
+  rememberLocationAnswer(askedAboutIds);
+  nearbyDialog.close();
+}
+
+btnNearbyStay.addEventListener('click', closeNearbyDialog);
+// The back button or Escape counts as an answer too.
+nearbyDialog.addEventListener('cancel', () => rememberLocationAnswer(askedAboutIds));
 
 // ── Service worker ─────────────────────────────────────────────────────
 
@@ -306,3 +505,6 @@ document.getElementById('btn-onboarding-dismiss').addEventListener('click', () =
   dismissOnboarding();
   onboardingDialog.close();
 });
+
+// Last, so that it waits for the onboarding dialog if that's open.
+checkLocation();

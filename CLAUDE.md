@@ -33,7 +33,7 @@ Orientation for whoever picks this up next (human or agent):
 
 ```bash
 npm run serve   # python3 -m http.server 8123 — serves at http://localhost:8123
-npm test        # Playwright UI drive (44 checks); requires a running server
+npm test        # Playwright UI drive (65 checks); requires a running server
 ```
 
 `npm install` once to get Playwright. Tests must pass before any change ships.
@@ -42,10 +42,18 @@ npm test        # Playwright UI drive (44 checks); requires a running server
 
 ## Architecture
 
-Two JS modules with a hard boundary:
+Three JS modules with hard boundaries:
 
-- **`js/state.js`** — owns the item array and `localStorage`. All data logic, no DOM. Exports named functions only; nothing else should touch `localStorage`. Swapping this module is the intended path to a future sync backend.
+- **`js/state.js`** — owns the lists (one per store, each with its own items, checkout undo and saved locations) and `localStorage`. Item functions act on the active list. All data logic, no DOM. Exports named functions only; nothing else should touch `localStorage`. Swapping this module is the intended path to a future sync backend.
 - **`js/app.js`** — owns the DOM. Imports from `state.js`, calls `render()` after every mutation. Never reads `localStorage` directly.
+- **`js/location.js`** — wraps browser geolocation and distance maths. Stores and sends nothing.
+
+**Saved data:** lists live under `shopping-list-stores`. The old single-list key, `shopping-list`,
+is read once to migrate and then left untouched so a rollback still finds its data.
+
+**Location:** positions are only requested if a list has a saved location, only while the app is
+open, and never leave the device. The app asks before switching lists; it never switches or
+deletes anything by itself.
 
 SortableJS is loaded as a UMD `<script>` before the module so `window.Sortable` is available when `app.js` runs. Don't move it into the module graph.
 

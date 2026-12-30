@@ -10,7 +10,11 @@
 </head>
 <body>
   <header class="app-header">
-    <h1 class="app-title">Shopping List</h1>
+    <h1 class="app-title">
+      <button class="lists-button" id="btn-lists" aria-haspopup="dialog">
+        <span id="active-list-name">Shopping List</span> <span aria-hidden="true">▾</span>
+      </button>
+    </h1>
     <!-- Sits over the header so it never covers or shifts the column buttons -->
     <div class="undo-bar hidden" id="undo-bar" role="status">
       <span class="undo-bar-text" id="undo-bar-text"></span>
@@ -64,11 +68,39 @@
     <ul>
       <li><strong>Tap</strong> an item to move it between lists</li>
       <li><strong>Drag</strong> to reorder, or drag across to move between lists</li>
+      <li><strong>Tap the name at the top</strong> to add a list for each store</li>
     </ul>
     <div class="onboarding-actions">
       <button id="btn-onboarding-later">Show next time</button>
       <button id="btn-onboarding-dismiss">Got it!</button>
     </div>
+  </dialog>
+
+  <dialog id="lists-dialog" class="app-dialog" aria-labelledby="lists-title">
+    <h2 id="lists-title">Your lists</h2>
+    <div class="list-choices" id="list-choices"></div>
+    <form class="new-list-form" id="new-list-form">
+      <input class="add-input" id="new-list-input" type="text" maxlength="30"
+             placeholder="New store…" aria-label="New store name" autocomplete="off">
+      <button class="btn btn-add" id="btn-new-list">Add</button>
+    </form>
+
+    <h2>This list</h2>
+    <input class="add-input" id="rename-input" type="text" maxlength="30"
+           aria-label="Name of this list" autocomplete="off">
+    <p class="location-status" id="location-status" role="status"></p>
+    <div class="dialog-buttons">
+      <button class="btn btn-add-another" id="btn-save-location">Save this location</button>
+      <button class="btn btn-clear" id="btn-forget-locations">Forget saved locations</button>
+      <button class="btn btn-clear" id="btn-delete-list">Delete this list</button>
+      <button class="btn btn-add" id="btn-lists-done">Done</button>
+    </div>
+  </dialog>
+
+  <dialog id="nearby-dialog" class="app-dialog" aria-labelledby="nearby-title">
+    <h2 id="nearby-title"></h2>
+    <div class="list-choices" id="nearby-choices"></div>
+    <button class="btn btn-clear" id="btn-nearby-stay"></button>
   </dialog>
 
   <!-- SortableJS UMD — must load before the module so window.Sortable is defined -->

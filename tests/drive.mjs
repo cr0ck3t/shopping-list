@@ -383,7 +383,7 @@ await phone.clock.runFor(4000);
 check('× undo disappears after 8 seconds', !await isShown('#undo-bar'));
 
 const savedCheckout = () => phone.evaluate(() =>
-  JSON.parse(localStorage.getItem('shopping-list')).lastCheckout);
+  JSON.parse(localStorage.getItem('shopping-list-stores')).lists[0].lastCheckout);
 await phone.tap('#list-items .item:has-text("Milk")');
 await phone.tap('#btn-checkout');
 await phone.clock.runFor('29:00');
@@ -396,22 +396,185 @@ check('checkout undo and its saved data gone after 31 minutes',
 await phone.tap('#list-items .item:has-text("Eggs")');
 await phone.tap('#btn-checkout');
 await phone.evaluate(() => {
-  const saved = JSON.parse(localStorage.getItem('shopping-list'));
-  saved.lastCheckoutAt -= 31 * 60 * 1000;
-  localStorage.setItem('shopping-list', JSON.stringify(saved));
+  const saved = JSON.parse(localStorage.getItem('shopping-list-stores'));
+  saved.lists[0].lastCheckoutAt -= 31 * 60 * 1000;
+  localStorage.setItem('shopping-list-stores', JSON.stringify(saved));
 });
 await phone.reload();
 check('stale checkout undo is dropped when the app reopens',
   !await isShown('#btn-undo-checkout') && await savedCheckout() === null);
 
-// Data saved by v8 and earlier has no timestamp: it must load and stay undoable.
-await phone.evaluate(() => localStorage.setItem('shopping-list', JSON.stringify({
-  items: [], lastCheckout: [{ id: 'old', text: 'Old milk', column: 'cart', order: 0 }],
-})));
+// ── Upgrading from the single-list versions ───────────────────────────
+// Data saved by v8 and earlier also has no timestamp: it must stay undoable.
+const oldData = JSON.stringify({
+  items: [
+    { id: 'b', text: 'Old bread', column: 'list', order: 1 },
+    { id: 'a', text: 'Old apples', column: 'list', order: 0 },
+  ],
+  lastCheckout: [{ id: 'old', text: 'Old milk', column: 'cart', order: 0 }],
+});
+await phone.evaluate((data) => {
+  localStorage.removeItem('shopping-list-stores');
+  localStorage.setItem('shopping-list', data);
+}, oldData);
 await phone.reload();
+list = await listTexts(phone);
+check('items saved by an older version become the first list',
+  same(list, ['Old apples', 'Old bread']), JSON.stringify(list));
+check('upgrading leaves the old data in place for a rollback',
+  await phone.evaluate(() => localStorage.getItem('shopping-list')) === oldData);
 await phone.tap('#btn-undo-checkout');
 check('checkout undo saved by an older version still works',
   same(await cartTexts(phone), ['Old milk']));
+
+// ── Lists: one per store ──────────────────────────────────────────────
+const activeName = () => phone.textContent('#active-list-name');
+const isOpen = (sel) => phone.$eval(sel, el => el.open);
+async function newList(name) {
+  await phone.tap('#btn-lists');
+  await phone.fill('#new-list-input', name);
+  await phone.tap('#btn-new-list');
+}
+async function chooseList(name) {
+  await phone.tap('#btn-lists');
+  await phone.tap(`#list-choices .list-choice:text-is("${name}")`);
+}
+
+await phone.tap('#btn-lists');
+await phone.fill('#rename-input', 'Grocer');
+await phone.keyboard.press('Escape');
+check('renaming a list sticks, even when closed with Escape', await activeName() === 'Grocer');
+
+await newList('Costco');
+check('a new list opens empty',
+  await activeName() === 'Costco' && same(await listTexts(phone), []) && !await isOpen('#lists-dialog'));
+await addItem(phone, 'Paper towels');
+await chooseList('Grocer');
+list = await listTexts(phone);
+check('each list keeps its own items', same(list, ['Old apples', 'Old bread']), JSON.stringify(list));
+
+await phone.tap('#btn-checkout');
+await chooseList('Costco');
+check("one list's checkout undo doesn't show on another", !await isShown('#btn-undo-checkout'));
+await phone.reload();
+check('the app reopens on the last list used',
+  await activeName() === 'Costco' && same(await listTexts(phone), ['Paper towels']));
+
+await phone.tap('#btn-lists');
+await phone.screenshot({ path: SHOT_DIR + 'board-lists.png' });
+await phone.tap('#btn-delete-list');
+const nameAfterDelete = await activeName();
+await phone.tap('#btn-undo-remove');
+check('deleting a list can be undone, items included',
+  nameAfterDelete === 'Grocer' && await activeName() === 'Costco' &&
+  same(await listTexts(phone), ['Paper towels']));
+
+await newList('<img src=x onerror="window.xssFired=1">');
+await phone.tap('#btn-lists');
+check('PROBE HTML in a list name is rendered inert',
+  await phone.$$eval('.app-header img, dialog img', els => els.length) === 0 &&
+  !await phone.evaluate(() => window.xssFired));
+await phone.tap('#btn-delete-list');
+
+// ── Location: offer the right list ────────────────────────────────────
+// 0.001 degrees of latitude is about 111 m.
+const costcoEast = { latitude: 49.2, longitude: -123.1, accuracy: 20 };
+const costcoWest = { latitude: 49.3, longitude: -123.2, accuracy: 20 };
+const home       = { latitude: 49.0, longitude: -123.0, accuracy: 20 };
+const goTo = (place) => phoneContext.setGeolocation(place);
+const statusText = () => phone.textContent('#location-status');
+async function saveLocationHere() {
+  await phone.tap('#btn-lists');
+  await phone.tap('#btn-save-location');
+  await phone.waitForFunction(() => !document.getElementById('btn-save-location').disabled);
+  const status = await statusText();
+  await phone.tap('#btn-lists-done');
+  return status;
+}
+async function reopenApp() {
+  await phone.reload();
+  await phone.waitForTimeout(300); // real time, for the position to arrive
+}
+
+// Pretend two hours have passed since the app last asked about a store.
+const ageLastAnswer = () => phone.evaluate(() => {
+  const saved = JSON.parse(localStorage.getItem('shopping-list-stores'));
+  saved.lastLocationAnswer.at -= 121 * 60 * 1000;
+  localStorage.setItem('shopping-list-stores', JSON.stringify(saved));
+});
+
+await chooseList('Costco');
+await goTo(costcoEast);
+const deniedStatus = await saveLocationHere(); // permission not granted yet
+check('blocked location is explained and saves nothing', deniedStatus.startsWith('Not saved'),
+  deniedStatus);
+
+await phoneContext.grantPermissions(['geolocation']);
+await goTo({ ...costcoEast, accuracy: 900 });
+const vagueStatus = await saveLocationHere();
+check('a vague position is refused', vagueStatus.includes('900 m'), vagueStatus);
+
+await goTo(costcoEast);
+await saveLocationHere();
+const savedAgain = await saveLocationHere();
+await goTo(costcoWest);
+const savedBoth = await saveLocationHere();
+check('one list holds several branches, without duplicates',
+  savedAgain === '1 location saved' && savedBoth === '2 locations saved',
+  `${savedAgain} / ${savedBoth}`);
+
+await chooseList('Grocer');
+await goTo(home);
+await reopenApp();
+check('no question away from any store',
+  !await isOpen('#nearby-dialog') && await activeName() === 'Grocer');
+
+await goTo({ ...costcoEast, latitude: 49.201 }); // 111 m away
+await reopenApp();
+check('no question just after saving that location', !await isOpen('#nearby-dialog'));
+await ageLastAnswer();
+await reopenApp();
+const question = await phone.textContent('#nearby-title');
+check('at a store, the app asks before switching',
+  await isOpen('#nearby-dialog') && question === 'Are you at Costco?' &&
+  await activeName() === 'Grocer', question);
+await phone.screenshot({ path: SHOT_DIR + 'board-nearby.png' });
+await phone.tap('#btn-nearby-stay');
+await reopenApp();
+check('"Stay" keeps the list and is not asked again on reopening',
+  await activeName() === 'Grocer' && !await isOpen('#nearby-dialog'));
+
+// Two hours on, it's a new trip.
+await ageLastAnswer();
+await goTo(home);
+await reopenApp();
+await goTo(costcoWest);
+await phone.tap('#btn-add');
+await phone.fill('#new-item-input', 'Half-typed');
+await phone.clock.runFor('06:00');
+await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+await phone.waitForTimeout(300);
+await phone.clock.runFor(1500);
+check('the question waits while you are typing', !await isOpen('#nearby-dialog'));
+await phone.fill('#new-item-input', '');
+await phone.keyboard.press('Escape');
+await phone.clock.runFor(1500);
+check('coming back to the app at another branch asks too', await isOpen('#nearby-dialog'));
+await phone.tap('#nearby-choices .list-choice');
+check('"Open" switches to that store',
+  await activeName() === 'Costco' && same(await listTexts(phone), ['Paper towels']));
+await reopenApp();
+check('no question when the right list is already open', !await isOpen('#nearby-dialog'));
+
+await newList('Pharmacy');
+await saveLocationHere(); // same spot as Costco West, like two shops in a mall
+await chooseList('Grocer');
+await ageLastAnswer();
+await reopenApp();
+const offered = await phone.$$eval('#nearby-choices .list-choice', els => els.map(e => e.textContent));
+check('two stores in one place are both offered',
+  await isOpen('#nearby-dialog') && same(offered, ['Open Costco', 'Open Pharmacy']),
+  JSON.stringify(offered));
 await phoneContext.close();
 
 await page.screenshot({ path: SHOT_DIR + 'board-final.png' });
