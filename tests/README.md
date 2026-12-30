@@ -4,8 +4,8 @@
 suite. It covers the whole Testing Kanban checklist that's verifiable on desktop: add
 (Enter/blur commit exactly once, Escape cancels — both were real bugs once), tap-to-move in
 both directions, drag reorder within and across columns without triggering tap-to-move,
-× remove, Clear All confirm/cancel, checkout + one-level undo (including stash surviving a
-reload), state persistence, XSS-inertness of item text, and service worker registration.
+the Add / Add another buttons, × and Clear All with their 8-second undo, checkout + one-level undo
+(including surviving a reload and expiring after 30 minutes), state persistence, XSS-inertness of item text, and service worker registration.
 
 What it can't cover: real-hardware touch feel (the 200 ms tap-vs-drag threshold), airplane-mode
 offline, and the Add-to-Home-Screen install — those stay manual, on the phone, against the

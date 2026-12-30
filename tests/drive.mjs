@@ -154,19 +154,24 @@ check('drag moves item across columns',
   !list.includes('Bread') && cart.includes('Bread') && cart.length === 1,
   `list=${JSON.stringify(list)} cart=${JSON.stringify(cart)}`);
 
-// ── Clear All: cancel then confirm ────────────────────────────────────
-page.once('dialog', d => d.dismiss());
-await page.click('#btn-clear-list');
-await page.waitForTimeout(60);
-list = await listTexts(page);
-check('Clear All cancel leaves list intact', list.length === 3, JSON.stringify(list));
-
-page.once('dialog', d => d.accept());
+// ── Clear All: undo, then clear for good ──────────────────────────────
+const beforeClear = JSON.stringify(await listTexts(page));
 await page.click('#btn-clear-list');
 await page.waitForTimeout(60);
 list = await listTexts(page); cart = await cartTexts(page);
-check('Clear All confirm clears only the list', list.length === 0 && cart.length === 1,
-  `list=${JSON.stringify(list)} cart=${JSON.stringify(cart)}`);
+const clearMessage = await page.textContent('#undo-bar-text');
+check('Clear All empties only the list and offers Undo',
+  list.length === 0 && cart.length === 1 && clearMessage === 'Removed 3 items',
+  `list=${JSON.stringify(list)} cart=${JSON.stringify(cart)} bar=${clearMessage}`);
+
+await page.click('#btn-undo-remove');
+await page.waitForTimeout(60);
+list = await listTexts(page);
+check('Undo restores the whole list in order', JSON.stringify(list) === beforeClear,
+  JSON.stringify(list));
+
+await page.click('#btn-clear-list');
+await page.waitForTimeout(60);
 
 // ── Checkout / Undo ───────────────────────────────────────────────────
 await page.click('#cart-items .item:has-text("Bread")'); // oops-tap it back to list…
@@ -292,6 +297,122 @@ if (shellLoaded) { // a half-loaded app would hang the clicks below
 check('adding an item works offline', shellLoaded && list.includes('Offline oats'),
   JSON.stringify(list));
 await page.context().setOffline(false);
+
+// ── Add form buttons, undo for ×, and undo expiry ─────────────────────
+// A separate phone-sized touch browser with a fake clock, so 30 minutes takes no time.
+const phoneContext = await browser.newContext({
+  viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true,
+});
+const phone = await phoneContext.newPage();
+await phone.clock.install();
+await phone.goto(URL);
+await phone.tap('#btn-onboarding-dismiss');
+const isShown = (sel) => phone.$eval(sel, el => !el.classList.contains('hidden'));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const inputFocused = () => phone.evaluate(() => document.activeElement.id === 'new-item-input');
+
+await phone.tap('#btn-add');
+await phone.fill('#new-item-input', 'Milk');
+await phone.tap('#btn-add-another');
+list = await listTexts(phone);
+check('"Add another" adds once and keeps the form ready',
+  same(list, ['Milk']) && await isShown('#add-form') && await inputFocused() &&
+  await phone.inputValue('#new-item-input') === '', JSON.stringify(list));
+
+await phone.tap('#btn-add-another');
+check('PROBE "Add another" with no text adds nothing', same(await listTexts(phone), ['Milk']));
+await phone.screenshot({ path: SHOT_DIR + 'board-add-form.png' });
+
+await phone.fill('#new-item-input', 'Eggs');
+await phone.tap('#btn-add-one');
+list = await listTexts(phone);
+check('"Add" adds once and closes the form',
+  same(list, ['Milk', 'Eggs']) && !await isShown('#add-form'), JSON.stringify(list));
+
+// Keyboard users Tab to the buttons, which moves focus out of the input.
+await phone.tap('#btn-add');
+await phone.fill('#new-item-input', 'Bread');
+await phone.keyboard.press('Tab');
+await phone.keyboard.press('Tab');
+await phone.keyboard.press('Enter');
+list = await listTexts(phone);
+check('"Add another" works by keyboard, adding once',
+  same(list, ['Milk', 'Eggs', 'Bread']) && await inputFocused(), JSON.stringify(list));
+await phone.keyboard.press('Escape');
+
+// Some phone browsers may drop focus as a button is pressed, before its click arrives.
+await phone.tap('#btn-add');
+await phone.fill('#new-item-input', 'Jam');
+await phone.evaluate(() => {
+  const button = document.getElementById('btn-add-another');
+  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  document.getElementById('new-item-input').blur();
+});
+const openAfterBlur = await isShown('#add-form');
+await phone.tap('#btn-add-another');
+list = await listTexts(phone);
+check('PROBE "Add another" survives losing focus before the click',
+  openAfterBlur && list.filter(t => t === 'Jam').length === 1 && await inputFocused(),
+  JSON.stringify(list));
+
+// The guard must not linger: leaving the form afterwards still saves the text.
+await phone.fill('#new-item-input', 'Honey');
+await phone.evaluate(() => document.getElementById('new-item-input').blur());
+list = await listTexts(phone);
+check('leaving the form after "Add another" still saves',
+  list.filter(t => t === 'Honey').length === 1 && !await isShown('#add-form'), JSON.stringify(list));
+await phone.tap('#list-items .item:has-text("Jam") .item-remove');
+await phone.tap('#list-items .item:has-text("Honey") .item-remove');
+
+const removeItemNamed = (name) => phone.tap(`#list-items .item:has-text("${name}") .item-remove`);
+await removeItemNamed('Eggs');
+check('× offers Undo', await isShown('#undo-bar') && same(await listTexts(phone), ['Milk', 'Bread']));
+await phone.screenshot({ path: SHOT_DIR + 'board-undo-bar.png' });
+await addItem(phone, 'Tea'); // a change in between must not disturb the restored position
+await phone.tap('#btn-undo-remove');
+list = await listTexts(phone);
+check('Undo puts the item back in its old place',
+  same(list, ['Milk', 'Eggs', 'Bread', 'Tea']) && !await isShown('#undo-bar'), JSON.stringify(list));
+
+await removeItemNamed('Tea');
+await phone.clock.runFor(5000);
+await removeItemNamed('Bread');
+await phone.clock.runFor(5000);
+check('a second × restarts the 8 seconds', await isShown('#undo-bar'));
+await phone.clock.runFor(4000);
+check('× undo disappears after 8 seconds', !await isShown('#undo-bar'));
+
+const savedCheckout = () => phone.evaluate(() =>
+  JSON.parse(localStorage.getItem('shopping-list')).lastCheckout);
+await phone.tap('#list-items .item:has-text("Milk")');
+await phone.tap('#btn-checkout');
+await phone.clock.runFor('29:00');
+check('checkout undo still there after 29 minutes', await isShown('#btn-undo-checkout'));
+await phone.clock.runFor('02:00');
+check('checkout undo and its saved data gone after 31 minutes',
+  !await isShown('#btn-undo-checkout') && await savedCheckout() === null);
+
+// Same again, but with the app closed while the time passes.
+await phone.tap('#list-items .item:has-text("Eggs")');
+await phone.tap('#btn-checkout');
+await phone.evaluate(() => {
+  const saved = JSON.parse(localStorage.getItem('shopping-list'));
+  saved.lastCheckoutAt -= 31 * 60 * 1000;
+  localStorage.setItem('shopping-list', JSON.stringify(saved));
+});
+await phone.reload();
+check('stale checkout undo is dropped when the app reopens',
+  !await isShown('#btn-undo-checkout') && await savedCheckout() === null);
+
+// Data saved by v8 and earlier has no timestamp: it must load and stay undoable.
+await phone.evaluate(() => localStorage.setItem('shopping-list', JSON.stringify({
+  items: [], lastCheckout: [{ id: 'old', text: 'Old milk', column: 'cart', order: 0 }],
+})));
+await phone.reload();
+await phone.tap('#btn-undo-checkout');
+check('checkout undo saved by an older version still works',
+  same(await cartTexts(phone), ['Old milk']));
+await phoneContext.close();
 
 await page.screenshot({ path: SHOT_DIR + 'board-final.png' });
 await browser.close();

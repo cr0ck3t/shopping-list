@@ -33,7 +33,7 @@ Orientation for whoever picks this up next (human or agent):
 
 ```bash
 npm run serve   # python3 -m http.server 8123 — serves at http://localhost:8123
-npm test        # Playwright UI drive (30 checks); requires a running server
+npm test        # Playwright UI drive (44 checks); requires a running server
 ```
 
 `npm install` once to get Playwright. Tests must pass before any change ships.
@@ -51,7 +51,8 @@ SortableJS is loaded as a UMD `<script>` before the module so `window.Sortable` 
 
 **Tap vs drag disambiguation:** `wasDragged` flag in `app.js` — set in `onStart`, cleared on the next tick after `onEnd`. Click handlers on `<li>` elements check it before calling `moveItem()`. The 200 ms `delay` (touch-only) is the threshold between a tap and a drag.
 
-**Add-form gotcha:** hiding a focused `<input>` fires `blur`, which would re-commit the text. `hideAddForm()` clears the field *before* hiding it, covering every exit path (Enter, Escape, blur). Don't change that order.
+**Add-form gotcha:** hiding a focused `<input>` fires `focusout`, which would re-commit the text. `hideAddForm()` clears the field *before* hiding it, covering every exit path (Enter, Escape, leaving the form). Don't change that order. The form's buttons cancel
+`mousedown` so pressing them doesn't move focus and commit early.
 
 **Service worker deploys:** bump `CACHE_VERSION` in `sw.js` on every deploy — it's the only signal that triggers cache replacement on installed clients. New files must be added to `APP_SHELL` too. GitHub Pages CDN can take 2–3 minutes to propagate a new `sw.js`; verify by loading the file directly before assuming the update isn't working.
 

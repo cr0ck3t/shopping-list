@@ -4,7 +4,7 @@
 // eats new deploys. Bump CACHE_VERSION on EVERY deploy — that is what triggers
 // the install/activate cycle that replaces the old cache.
 const CACHE_PREFIX = 'shopping-list-v';
-const CACHE_VERSION = `${CACHE_PREFIX}8`;
+const CACHE_VERSION = `${CACHE_PREFIX}9`;
 
 // Every file the app needs to open offline. New files must be added here too.
 const APP_SHELL = [

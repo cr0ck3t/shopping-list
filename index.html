@@ -11,6 +11,11 @@
 <body>
   <header class="app-header">
     <h1 class="app-title">Shopping List</h1>
+    <!-- Sits over the header so it never covers or shifts the column buttons -->
+    <div class="undo-bar hidden" id="undo-bar" role="status">
+      <span class="undo-bar-text" id="undo-bar-text"></span>
+      <button class="undo-bar-button" id="btn-undo-remove">Undo</button>
+    </div>
   </header>
 
   <main id="app">
@@ -32,6 +37,10 @@
               autocorrect="off"
               spellcheck="false"
             >
+            <div class="add-actions">
+              <button type="button" class="btn btn-add" id="btn-add-one">Add</button>
+              <button type="button" class="btn btn-add-another" id="btn-add-another">Add another</button>
+            </div>
           </div>
           <button class="btn btn-clear" id="btn-clear-list">Clear all</button>
         </div>

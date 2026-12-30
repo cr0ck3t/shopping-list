@@ -9,9 +9,13 @@ const ONBOARDING_KEY = 'shopping-list-onboarding-dismissed';
 
 let items = [];
 let lastCheckout = null; // stash for one-level undo after Checkout
+let lastCheckoutAt = null; // when that stash was made (ms), so it can expire
+let lastRemoved = []; // [{ item, index }] for undoing × or Clear all — deliberately never saved
+
+const CHECKOUT_UNDO_MS = 30 * 60 * 1000;
 
 function _save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ items, lastCheckout }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ items, lastCheckout, lastCheckoutAt }));
 }
 
 function _load() {
@@ -19,9 +23,16 @@ function _load() {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     items = Array.isArray(saved.items) ? saved.items : [];
     lastCheckout = saved.lastCheckout ?? null;
+    lastCheckoutAt = saved.lastCheckoutAt ?? null;
+    // Stashes saved before v9 have no timestamp: start their 30 minutes now.
+    if (lastCheckout && !lastCheckoutAt) {
+      lastCheckoutAt = Date.now();
+      _save();
+    }
   } catch {
     items = [];
     lastCheckout = null;
+    lastCheckoutAt = null;
   }
 }
 
@@ -48,6 +59,18 @@ export function hasLastCheckout() {
   return Array.isArray(lastCheckout) && lastCheckout.length > 0;
 }
 
+// Deletes the checkout stash once it's too old to undo. Returns how many ms it
+// has left, or 0 if there is nothing to undo.
+export function expireLastCheckout() {
+  if (!hasLastCheckout()) return 0;
+  const msLeft = lastCheckoutAt + CHECKOUT_UNDO_MS - Date.now();
+  if (msLeft > 0) return msLeft;
+  lastCheckout = null;
+  lastCheckoutAt = null;
+  _save();
+  return 0;
+}
+
 export function addItem(text) {
   items.push({
     id: _newId(),
@@ -58,9 +81,35 @@ export function addItem(text) {
   _save();
 }
 
-export function removeItem(id) {
-  items = items.filter(i => i.id !== id);
+// Takes the given items out of the list, remembering them and their positions
+// (latest removal only) for restoreRemoved().
+function _removeFromList(ids) {
+  lastRemoved = getItems('list')
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => ids.includes(item.id));
+  items = items.filter(i => !ids.includes(i.id));
   _save();
+}
+
+export function removeItem(id) {
+  _removeFromList([id]);
+}
+
+// Puts whatever was last removed back at its old position in the list.
+export function restoreRemoved() {
+  if (lastRemoved.length === 0) return;
+  // Renumber the column: other items may have been added or dragged since.
+  const orderedIds = getItems('list').map(i => i.id);
+  lastRemoved.forEach(({ item, index }) => { // top to bottom, so each index is right
+    orderedIds.splice(index, 0, item.id);
+    items.push(item);
+  });
+  lastRemoved = [];
+  reorderItems('list', orderedIds);
+}
+
+export function forgetRemoved() {
+  lastRemoved = [];
 }
 
 // Moves an item to the opposite column, appending it at the end.
@@ -91,6 +140,7 @@ export function checkoutCart() {
   const cartItems = getItems('cart');
   if (cartItems.length === 0) return false;
   lastCheckout = cartItems; // already sorted by order
+  lastCheckoutAt = Date.now();
   items = items.filter(i => i.column !== 'cart');
   _save();
   return true;
@@ -98,21 +148,21 @@ export function checkoutCart() {
 
 // Restores the last stash back into the cart. Returns false if nothing to restore.
 export function undoCheckout() {
-  if (!hasLastCheckout()) return false;
+  if (!expireLastCheckout()) return false;
   const base = _maxOrder('cart');
   lastCheckout.forEach((item, i) => {
     item.order = base + 1 + i;
     items.push(item);
   });
   lastCheckout = null;
+  lastCheckoutAt = null;
   _save();
   return true;
 }
 
-// Clears all Shopping List items permanently (no undo).
+// Clears all Shopping List items. Undoable with restoreRemoved().
 export function clearList() {
-  items = items.filter(i => i.column !== 'list');
-  _save();
+  _removeFromList(getItems('list').map(i => i.id));
 }
 
 export function hasSeenOnboarding() {
